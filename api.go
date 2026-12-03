@@ -7,7 +7,16 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
+	"uuid"
 )
+
+type User struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Email     string    `json:"email"`
+}
 
 func handlerHealthz(writer http.ResponseWriter, req *http.Request) {
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -77,6 +86,15 @@ func removeProfanity(s string) string {
 }
 
 func createAPIUser(w http.ResponseWriter, r *http.Request) {
+	email, err := getEmailFromRequest(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Error getting email address from input")
+	} else {
+		fmt.Println(email)
+	}
+}
+
+func getEmailFromRequest(r *http.Request) (string, error) {
 	type parameters struct {
 		Email string `json:"email"`
 	}
@@ -84,7 +102,7 @@ func createAPIUser(w http.ResponseWriter, r *http.Request) {
 	params := parameters{}
 	err := decoder.Decode(&params)
 	if err != nil {
-		return
+		return "", err
 	}
-	fmt.Println(params.Email)
+	return params.Email, nil
 }
