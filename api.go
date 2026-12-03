@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -73,4 +74,17 @@ func removeProfanity(s string) string {
 		}
 	}
 	return strings.Join(spl, " ")
+}
+
+func createAPIUser(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		Email string `json:"email"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	if err != nil {
+		return
+	}
+	fmt.Println(params.Email)
 }
