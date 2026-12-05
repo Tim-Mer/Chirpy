@@ -1,6 +1,7 @@
 info:
   name: users
   type: http
+  seq: 1
 
 http:
   method: POST
