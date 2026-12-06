@@ -90,6 +90,7 @@ func createAPIUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Error getting email address from input")
 	} else {
+		//Add stuff for database stuff
 		fmt.Println(email)
 	}
 }
