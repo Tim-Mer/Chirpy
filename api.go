@@ -85,13 +85,24 @@ func removeProfanity(s string) string {
 	return strings.Join(spl, " ")
 }
 
-func createAPIUser(w http.ResponseWriter, r *http.Request) {
+func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
 	email, err := getEmailFromRequest(r)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Error getting email address from input")
+		return
 	} else {
-		u := asdf
-		respondWithJSON(w, http.StatusCreated, )
+		db_user, err := cfg.dbQueries.CreateUser(r.Context(), email)
+		c_user := User{
+			ID:        uuid.UUID(db_user.ID),
+			CreatedAt: db_user.CreatedAt,
+			UpdatedAt: db_user.UpdatedAt,
+			Email:     db_user.Email,
+		}
+		if err != nil {
+			respondWithError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		respondWithJSON(w, http.StatusCreated, c_user)
 		fmt.Println(email)
 	}
 }

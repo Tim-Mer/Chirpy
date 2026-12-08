@@ -8,23 +8,28 @@ import (
 	"sync/atomic"
 
 	"github.com/Tim-Mer/Chirpy/internal/database"
+	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 )
 
 type apiConfig struct {
 	fileserverHits atomic.Int32
 	dbQueries      *database.Queries
+	platform       string
 }
 
 func main() {
 	apiCfg := apiConfig{}
-
-	dbURL := os.Getenv("DB_URL")
-	db, err := sql.Open("postgres", dbURL)
+	err := godotenv.Load(".env")
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := sql.Open("postgres", os.Getenv("DB_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	apiCfg.dbQueries = database.New(db)
+	apiCfg.platform = os.Getenv("PLATFORM")
 
 	mux := http.NewServeMux()
 	handler := http.FileServer(http.Dir("."))
@@ -33,7 +38,7 @@ func main() {
 	mux.HandleFunc("GET /admin/metrics", apiCfg.handlerMetrics)
 	mux.HandleFunc("POST /admin/reset", apiCfg.handlerResetMetrics)
 	mux.HandleFunc("POST /api/validate_chirp", validateChirp)
-	mux.HandleFunc("POST /api/users", createAPIUser)
+	mux.HandleFunc("POST /api/users", apiCfg.createAPIUser)
 	server := &http.Server{
 		Handler: mux,
 		Addr:    ":8080",
