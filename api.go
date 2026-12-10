@@ -103,7 +103,6 @@ func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respondWithJSON(w, http.StatusCreated, c_user)
-		fmt.Println(email)
 	}
 }
 
