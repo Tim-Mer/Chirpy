@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"uuid"
+
+	"github.com/Tim-Mer/Chirpy/internal/database"
+	"github.com/google/uuid"
 )
 
 type User struct {
@@ -23,7 +25,7 @@ func handlerHealthz(writer http.ResponseWriter, req *http.Request) {
 	writer.Write([]byte("OK"))
 }
 
-func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
+func validateChirp(w http.ResponseWriter, r *http.Request) (bool, string, string) {
 	type parameters struct {
 		Body string `json:"body"`
 	}
@@ -32,23 +34,39 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 	err := decoder.Decode(&params)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, err.Error())
-	} else {
-		if len(params.Body) > 140 {
-			respondWithError(w, http.StatusBadRequest, "Chirp is too long")
-		} else {
-			type returnVals struct {
-				Valid        bool   `json:"valid"`
-				Body         string `json:"body"`
-				Cleaned_body string `json:"cleaned_body"`
-			}
-			retVal := returnVals{
-				Valid:        true,
-				Body:         params.Body,
-				Cleaned_body: removeProfanity(params.Body),
-			}
-			respondWithJSON(w, http.StatusOK, retVal)
-		}
+		return false, "", ""
 	}
+	if len(params.Body) > 140 {
+		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
+	} else {
+		return true, params.Body, removeProfanity(params.Body)
+	}
+	return false, "", ""
+}
+
+func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
+	type parameters struct {
+		User_id uuid.UUID `json:"user_id"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error())
+	}
+	valid, _, clean_body := validateChirp(w, r)
+	if !valid {
+		respondWithError(w, http.StatusBadRequest, "Invalid chirp sent")
+		return
+	}
+	chirp, err := cfg.dbQueries.CreateChirp(r.Context(), database.CreateChirpParams{
+		Body: clean_body,
+		UserID: uuid.NullUUID{
+			UUID:  params.User_id,
+			Valid: true,
+		},
+	})
+	respondWithJSON(w, http.StatusOK, chirp)
 }
 
 func respondWithError(w http.ResponseWriter, code int, msg string) {
