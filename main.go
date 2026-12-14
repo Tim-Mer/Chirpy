@@ -40,6 +40,7 @@ func main() {
 	//mux.HandleFunc("POST /api/validate_chirp", validateChirp)
 	mux.HandleFunc("POST /api/users", apiCfg.createAPIUser)
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
+	mux.HandleFunc("GET /api/chirps", apiCfg.getChirps)
 	server := &http.Server{
 		Handler: mux,
 		Addr:    ":8080",

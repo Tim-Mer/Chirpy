@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -19,54 +20,61 @@ type User struct {
 	Email     string    `json:"email"`
 }
 
+type chirp_input struct {
+	Body    string    `json:"body"`
+	User_id uuid.UUID `json:"user_id"`
+}
+
+type Chirp struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Body      string    `json:"body"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
 func handlerHealthz(writer http.ResponseWriter, req *http.Request) {
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	writer.WriteHeader(http.StatusOK)
 	writer.Write([]byte("OK"))
 }
 
-func validateChirp(w http.ResponseWriter, r *http.Request) (bool, string, string) {
-	type parameters struct {
-		Body string `json:"body"`
-	}
-	decoder := json.NewDecoder(r.Body)
-	params := parameters{}
-	err := decoder.Decode(&params)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+func validateChirp(c_chirp chirp_input) (bool, string, string) {
+	if len(c_chirp.Body) > 140 {
 		return false, "", ""
 	}
-	if len(params.Body) > 140 {
-		respondWithError(w, http.StatusBadRequest, "Chirp is too long")
-	} else {
-		return true, params.Body, removeProfanity(params.Body)
-	}
-	return false, "", ""
+	return true, c_chirp.Body, removeProfanity(c_chirp.Body)
 }
 
 func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
-	type parameters struct {
-		User_id uuid.UUID `json:"user_id"`
-	}
 	decoder := json.NewDecoder(r.Body)
-	params := parameters{}
-	err := decoder.Decode(&params)
+	c_chirp := chirp_input{}
+	err := decoder.Decode(&c_chirp)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	valid, _, clean_body := validateChirp(w, r)
+	valid, _, clean_body := validateChirp(c_chirp)
 	if !valid {
 		respondWithError(w, http.StatusBadRequest, "Invalid chirp sent")
 		return
 	}
-	chirp, err := cfg.dbQueries.CreateChirp(r.Context(), database.CreateChirpParams{
-		Body: clean_body,
-		UserID: uuid.NullUUID{
-			UUID:  params.User_id,
-			Valid: true,
-		},
+	db_chirp, err := cfg.dbQueries.CreateChirp(r.Context(), database.CreateChirpParams{
+		Body:   clean_body,
+		UserID: c_chirp.User_id,
 	})
-	respondWithJSON(w, http.StatusOK, chirp)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	d_chirp := Chirp{
+		ID:        db_chirp.ID,
+		CreatedAt: db_chirp.CreatedAt,
+		UpdatedAt: db_chirp.UpdatedAt,
+		Body:      db_chirp.Body,
+		UserID:    db_chirp.UserID,
+	}
+	respondWithJSON(w, http.StatusCreated, d_chirp)
 }
 
 func respondWithError(w http.ResponseWriter, code int, msg string) {
@@ -134,4 +142,12 @@ func getEmailFromRequest(r *http.Request) (string, error) {
 		return "", err
 	}
 	return params.Email, nil
+}
+
+func (cfg *apiConfig) getChirps(w http.ResponseWriter, r *http.Request) {
+	chirps, err := cfg.dbQueries.GetChirps(r.Context())
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error())
+	}
+	fmt.Println(chirps)
 }
