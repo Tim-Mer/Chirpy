@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -31,6 +30,16 @@ type Chirp struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Body      string    `json:"body"`
 	UserID    uuid.UUID `json:"user_id"`
+}
+
+func dbToLocalChirp(input database.Chirp) Chirp {
+	return Chirp{
+		ID:        input.ID,
+		CreatedAt: input.CreatedAt,
+		UpdatedAt: input.UpdatedAt,
+		Body:      input.Body,
+		UserID:    input.UserID,
+	}
 }
 
 func handlerHealthz(writer http.ResponseWriter, req *http.Request) {
@@ -67,14 +76,7 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	d_chirp := Chirp{
-		ID:        db_chirp.ID,
-		CreatedAt: db_chirp.CreatedAt,
-		UpdatedAt: db_chirp.UpdatedAt,
-		Body:      db_chirp.Body,
-		UserID:    db_chirp.UserID,
-	}
-	respondWithJSON(w, http.StatusCreated, d_chirp)
+	respondWithJSON(w, http.StatusCreated, dbToLocalChirp(db_chirp))
 }
 
 func respondWithError(w http.ResponseWriter, code int, msg string) {
@@ -117,15 +119,15 @@ func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
 		return
 	} else {
 		db_user, err := cfg.dbQueries.CreateUser(r.Context(), email)
+		if err != nil {
+			respondWithError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		c_user := User{
 			ID:        uuid.UUID(db_user.ID),
 			CreatedAt: db_user.CreatedAt,
 			UpdatedAt: db_user.UpdatedAt,
 			Email:     db_user.Email,
-		}
-		if err != nil {
-			respondWithError(w, http.StatusBadRequest, err.Error())
-			return
 		}
 		respondWithJSON(w, http.StatusCreated, c_user)
 	}
@@ -147,7 +149,27 @@ func getEmailFromRequest(r *http.Request) (string, error) {
 func (cfg *apiConfig) getChirps(w http.ResponseWriter, r *http.Request) {
 	chirps, err := cfg.dbQueries.GetChirps(r.Context())
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		respondWithError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	fmt.Println(chirps)
+	val := make([]Chirp, len(chirps))
+	for i, chirp := range chirps {
+		val[i] = dbToLocalChirp(chirp)
+	}
+	respondWithJSON(w, http.StatusOK, val)
+}
+
+func (cfg *apiConfig) getSingleChirp(w http.ResponseWriter, r *http.Request) {
+	chirpID := r.PathValue("chirpID")
+	chirpUUID, err := uuid.Parse(chirpID)
+	if err != nil { // Didn't send a valid uuid
+		respondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	chirp, err := cfg.dbQueries.GetChirp(r.Context(), chirpUUID)
+	if err != nil { // Chirp not found on the database
+		respondWithError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	respondWithJSON(w, http.StatusOK, dbToLocalChirp(chirp))
 }
