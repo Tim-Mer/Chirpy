@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tim-Mer/Chirpy/internal/auth"
 	"github.com/Tim-Mer/Chirpy/internal/database"
 	"github.com/google/uuid"
 )
@@ -113,12 +114,15 @@ func removeProfanity(s string) string {
 }
 
 func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
-	email, err := getEmailFromRequest(r)
+	email, hashed_password, err := getParamsFromRequest(r)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Error getting email address from input")
 		return
 	} else {
-		db_user, err := cfg.dbQueries.CreateUser(r.Context(), email)
+		db_user, err := cfg.dbQueries.CreateUser(r.Context(), database.CreateUserParams{
+			Email:          email,
+			HashedPassword: hashed_password,
+		})
 		if err != nil {
 			respondWithError(w, http.StatusBadRequest, err.Error())
 			return
@@ -133,17 +137,22 @@ func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func getEmailFromRequest(r *http.Request) (string, error) {
+func getParamsFromRequest(r *http.Request) (string, string, error) {
 	type parameters struct {
-		Email string `json:"email"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	params := parameters{}
 	err := decoder.Decode(&params)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return params.Email, nil
+	hashed_password, err := auth.HashPassword(params.Password)
+	if err != nil {
+		return "", "", err
+	}
+	return params.Email, hashed_password, nil
 }
 
 func (cfg *apiConfig) getChirps(w http.ResponseWriter, r *http.Request) {
