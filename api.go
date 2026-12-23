@@ -114,11 +114,16 @@ func removeProfanity(s string) string {
 }
 
 func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
-	email, hashed_password, err := getParamsFromRequest(r)
+	email, password, err := getParamsFromRequest(r)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Error getting email address from input")
 		return
 	} else {
+		hashed_password, err := auth.HashPassword(password)
+		if err != nil {
+			respondWithError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		db_user, err := cfg.dbQueries.CreateUser(r.Context(), database.CreateUserParams{
 			Email:          email,
 			HashedPassword: hashed_password,
@@ -148,11 +153,7 @@ func getParamsFromRequest(r *http.Request) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	hashed_password, err := auth.HashPassword(params.Password)
-	if err != nil {
-		return "", "", err
-	}
-	return params.Email, hashed_password, nil
+	return params.Email, params.Password, nil
 }
 
 func (cfg *apiConfig) getChirps(w http.ResponseWriter, r *http.Request) {
@@ -181,4 +182,32 @@ func (cfg *apiConfig) getSingleChirp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondWithJSON(w, http.StatusOK, dbToLocalChirp(chirp))
+}
+
+func (cfg *apiConfig) login(w http.ResponseWriter, r *http.Request) {
+	in_email, in_password, err := getParamsFromRequest(r)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	db_user, err := cfg.dbQueries.GetUser(r.Context(), in_email)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password")
+		return
+	}
+	valid, err := auth.CheckPasswordHash(in_password, db_user.HashedPassword)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !valid {
+		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password")
+		return
+	}
+	respondWithJSON(w, http.StatusOK, User{
+		ID:        db_user.ID,
+		CreatedAt: db_user.CreatedAt,
+		UpdatedAt: db_user.UpdatedAt,
+		Email:     db_user.Email,
+	})
 }
