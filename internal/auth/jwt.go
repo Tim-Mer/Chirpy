@@ -1,6 +1,12 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -34,4 +40,23 @@ func ValidateJWT(tokenString, tokenSecret string) (uuid.UUID, error) {
 		return uuid.Nil, jwt.ErrTokenInvalidClaims
 	}
 	return uuid.Parse(claims.Subject)
+}
+
+func GetBearerToken(headers http.Header) (string, error) {
+	auth_header := headers.Get("Authorization")
+	fmt.Println(auth_header)
+	res := strings.Split(auth_header, " ")
+	if res[0] != "Bearer" {
+		return "", errors.New("Incorrect Bearer token syntax")
+	}
+	if len(res) == 1 || res[1] == "" {
+		return "", errors.New("Missing actual Bearer token")
+	}
+	return res[1], nil
+}
+
+func MakeRefreshToken() string {
+	key := make([]byte, 32)
+	rand.Read(key)
+	return hex.EncodeToString(key)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -14,10 +15,12 @@ import (
 )
 
 type User struct {
-	ID        uuid.UUID `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Email     string    `json:"email"`
+	ID           uuid.UUID `json:"id"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Email        string    `json:"email"`
+	Token        string    `json:"token"`
+	RefreshToken string    `json:"refresh_token"`
 }
 
 type chirp_input struct {
@@ -33,6 +36,15 @@ type Chirp struct {
 	UserID    uuid.UUID `json:"user_id"`
 }
 
+type RefreshToken struct {
+	Token     string       `json:"token"`
+	CreatedAt time.Time    `json:"created_at"`
+	UpdatedAt time.Time    `json:"updated_at"`
+	UserID    uuid.UUID    `json:"user_id"`
+	ExpiresAt time.Time    `json:"expires_at"`
+	RevokedAt sql.NullTime `json:"revoked_at"`
+}
+
 func dbToLocalChirp(input database.Chirp) Chirp {
 	return Chirp{
 		ID:        input.ID,
@@ -41,6 +53,23 @@ func dbToLocalChirp(input database.Chirp) Chirp {
 		Body:      input.Body,
 		UserID:    input.UserID,
 	}
+}
+
+func dbToLocalRefreshToken(input database.RefreshToken) RefreshToken {
+	return RefreshToken{
+		Token:     input.Token,
+		CreatedAt: input.CreatedAt,
+		UpdatedAt: input.UpdatedAt,
+		UserID:    input.UserID,
+		ExpiresAt: input.ExpiresAt,
+		RevokedAt: input.RevokedAt,
+	}
+}
+
+type loginparameters struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	//Expires_in_seconds int    `json:"expires_in_seconds"`
 }
 
 func handlerHealthz(writer http.ResponseWriter, req *http.Request) {
@@ -64,6 +93,16 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	user, err := auth.ValidateJWT(token, cfg.key)
+	if err != nil {
+		respondWithError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
 	valid, _, clean_body := validateChirp(c_chirp)
 	if !valid {
 		respondWithError(w, http.StatusBadRequest, "Invalid chirp sent")
@@ -71,7 +110,7 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 	}
 	db_chirp, err := cfg.dbQueries.CreateChirp(r.Context(), database.CreateChirpParams{
 		Body:   clean_body,
-		UserID: c_chirp.User_id,
+		UserID: user,
 	})
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, err.Error())
@@ -114,18 +153,18 @@ func removeProfanity(s string) string {
 }
 
 func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
-	email, password, err := getParamsFromRequest(r)
+	params, err := getParamsFromRequest(r)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Error getting email address from input")
 		return
 	} else {
-		hashed_password, err := auth.HashPassword(password)
+		hashed_password, err := auth.HashPassword(params.Password)
 		if err != nil {
 			respondWithError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		db_user, err := cfg.dbQueries.CreateUser(r.Context(), database.CreateUserParams{
-			Email:          email,
+			Email:          params.Email,
 			HashedPassword: hashed_password,
 		})
 		if err != nil {
@@ -142,18 +181,18 @@ func (cfg *apiConfig) createAPIUser(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func getParamsFromRequest(r *http.Request) (string, string, error) {
-	type parameters struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-	}
+func getParamsFromRequest(r *http.Request) (loginparameters, error) {
 	decoder := json.NewDecoder(r.Body)
-	params := parameters{}
+	params := loginparameters{}
 	err := decoder.Decode(&params)
 	if err != nil {
-		return "", "", err
+		return loginparameters{}, err
 	}
-	return params.Email, params.Password, nil
+	res := loginparameters{
+		Email:    params.Email,
+		Password: params.Password,
+	}
+	return res, nil
 }
 
 func (cfg *apiConfig) getChirps(w http.ResponseWriter, r *http.Request) {
@@ -185,17 +224,20 @@ func (cfg *apiConfig) getSingleChirp(w http.ResponseWriter, r *http.Request) {
 }
 
 func (cfg *apiConfig) login(w http.ResponseWriter, r *http.Request) {
-	in_email, in_password, err := getParamsFromRequest(r)
+	// Get details from request
+	params, err := getParamsFromRequest(r)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	db_user, err := cfg.dbQueries.GetUser(r.Context(), in_email)
+	// Check db for user
+	db_user, err := cfg.dbQueries.GetUser(r.Context(), params.Email)
 	if err != nil {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password")
 		return
 	}
-	valid, err := auth.CheckPasswordHash(in_password, db_user.HashedPassword)
+	// Check if the user is valid
+	valid, err := auth.CheckPasswordHash(params.Password, db_user.HashedPassword)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, err.Error())
 		return
@@ -204,10 +246,30 @@ func (cfg *apiConfig) login(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, http.StatusUnauthorized, "Incorrect email or password")
 		return
 	}
+	// Check expiration time
+	//expiration_time := func(t int) time.Duration {
+	//	default_expiration_time := 3600
+	//	if t < default_expiration_time && t != 0 {
+	//		default_expiration_time = t
+	//	}
+	//	return time.Duration(default_expiration_time) * time.Second
+	//}
+	token, err := auth.MakeJWT(db_user.ID, cfg.key, time.Duration(3600)) //expiration_time(params.Expires_in_seconds))
+	if err != nil {
+		respondWithError(w, http.StatusFailedDependency, err.Error())
+		return
+	}
+	refresh_token := auth.MakeRefreshToken()
+	db_token, err := cfg.dbQueries.CreateRefreshToken(r.Context(), database.CreateRefreshTokenParams{
+		Token:  refresh_token,
+		UserID: db_user.ID,
+	})
 	respondWithJSON(w, http.StatusOK, User{
-		ID:        db_user.ID,
-		CreatedAt: db_user.CreatedAt,
-		UpdatedAt: db_user.UpdatedAt,
-		Email:     db_user.Email,
+		ID:           db_user.ID,
+		CreatedAt:    db_user.CreatedAt,
+		UpdatedAt:    db_user.UpdatedAt,
+		Email:        db_user.Email,
+		Token:        token,
+		RefreshToken: dbToLocalRefreshToken(db_token).Token,
 	})
 }

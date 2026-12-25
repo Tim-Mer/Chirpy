@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
@@ -79,5 +80,20 @@ func TestValidateJWTRejectsInvalidSubject(t *testing.T) {
 
 	if _, err := ValidateJWT(tokenString, tokenSecret); err == nil {
 		t.Error("ValidateJWT accepted a token with an invalid subject")
+	}
+}
+
+func TestGetBearerToken(t *testing.T) {
+	auth_string := "Bearer TOKEN_STRING"
+	auth_header := "Authorization"
+	result := "TOKEN_STRING"
+	var h http.Header = make(http.Header)
+	h[auth_header] = []string{auth_string}
+	ans, err := GetBearerToken(h)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ans != result {
+		t.Errorf("got %q, want %q", ans, result)
 	}
 }

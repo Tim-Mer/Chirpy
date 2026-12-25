@@ -16,6 +16,7 @@ type apiConfig struct {
 	fileserverHits atomic.Int32
 	dbQueries      *database.Queries
 	platform       string
+	key            string
 }
 
 func main() {
@@ -30,6 +31,7 @@ func main() {
 	}
 	apiCfg.dbQueries = database.New(db)
 	apiCfg.platform = os.Getenv("PLATFORM")
+	apiCfg.key = os.Getenv("KEY")
 
 	mux := http.NewServeMux()
 	handler := http.FileServer(http.Dir("."))
